@@ -12,6 +12,9 @@ import torch
 from . import Clip
 
 
+SMPL_MOTION_SCHEMA = "bonesseed-smpl-character-v4"
+
+
 def _clip_name(value: str) -> str:
     name = value.strip().replace("\\", "/").lstrip("./")
     for suffix in ("/result.npz", "/motion.npz"):
@@ -98,19 +101,11 @@ def load_dir(
         file = Path(name)
         with np.load(file, allow_pickle=False) as data:
             schema = str(np.asarray(data["schema"]).item()) if "schema" in data else None
-            if schema == "bonesseed-smpl-character-v1":
+            if schema != SMPL_MOTION_SCHEMA:
                 raise ValueError(
-                    f"{file}: obsolete v1 XYZ-Euler motion; reconvert it with "
-                    "convert_bonesseed_umrpp_to_smpl.py"
+                    f"{file}: expected {SMPL_MOTION_SCHEMA} (serial hinge angles "
+                    f"and their derivatives), found {schema!r}. Reconvert the source motion."
                 )
-            if schema == "bonesseed-smpl-character-v2":
-                raise ValueError(
-                    f"{file}: obsolete v2 motion retained the native SMPL base "
-                    "rotation for an already-upright PHC character; reconvert it "
-                    "with convert_bonesseed_umrpp_to_smpl.py"
-                )
-            if schema not in (None, "bonesseed-smpl-character-v3"):
-                raise ValueError(f"{file}: unsupported schema {schema!r}")
             root_p = torch.from_numpy(np.asarray(data["root_p"], dtype=np.float32).copy())
             root_quat = torch.from_numpy(
                 np.asarray(data["root_quat_wxyz"], dtype=np.float32).copy()
@@ -130,13 +125,10 @@ def load_dir(
             raise ValueError(f"{file}: root_quat_wxyz must be [T,4]")
         if joints.shape != (root_p.shape[0], 69):
             raise ValueError(f"{file}: joints must be [T,69]")
-        if schema == "bonesseed-smpl-character-v3":
-            if joint_vel is None or joint_vel.shape != joints.shape:
-                raise ValueError(f"{file}: v2 joint_vel must match joints")
-            if abs(fps - 50.0) > 1e-6:
-                raise ValueError(f"{file}: v2 clips must be pre-resampled to 50 Hz")
-        if not np.isfinite(fps) or fps <= 0:
-            raise ValueError(f"{file}: invalid fps {fps}")
+        if joint_vel is None or joint_vel.shape != joints.shape:
+            raise ValueError(f"{file}: joint_vel must match joints")
+        if not np.isfinite(fps) or abs(fps - 50.0) > 1e-6:
+            raise ValueError(f"{file}: clips must be pre-resampled to 50 Hz, got {fps}")
         relative = file.parent.relative_to(root).as_posix()
         clips.append(
             Clip(

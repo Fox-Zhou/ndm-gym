@@ -448,6 +448,10 @@ def main():
         elementwise_3x3_products()
     if args.combo_kernels:
         combo_kernels()
+    if args.character == "smpl":
+        from ndm_gym.motion.sources import bonesseed_smpl
+
+        args.smpl_motion_schema = bonesseed_smpl.SMPL_MOTION_SCHEMA
     if distributed.is_main():
         os.makedirs(args.log_dir, exist_ok=True)
         with open(os.path.join(args.log_dir, "args.json"), "w") as f:
@@ -455,7 +459,6 @@ def main():
     distributed.barrier()
 
     if args.character == "smpl":
-        from ndm_gym.motion.sources import bonesseed_smpl
         from ndm_gym.robots.smpl_character import (
             SMPL_CHARACTER_SPEC,
             kinematics as smpl_kinematics,
@@ -557,6 +560,8 @@ def main():
     if args.resume:
         ck = torch.load(args.resume, map_location=dev)
         assert ck["args"]["algo"] == args.algo, (ck["args"]["algo"], args.algo)
+        if args.character == "smpl" and ck["args"].get("smpl_motion_schema") != args.smpl_motion_schema:
+            raise ValueError("SMPL checkpoint uses a different reference motion schema")
         # the optimizers' settings are loaded with their state: another Adam implementation would be replaced by the saved one
         assert ck["args"].get("fused_adam", False) == args.fused_adam, "--fused_adam must match the checkpoint's run"
         assert ck["args"].get("critic_cudagraphs", False) == args.critic_cudagraphs, "--critic_cudagraphs must match the checkpoint's run"

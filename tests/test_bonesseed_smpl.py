@@ -12,11 +12,13 @@ def _write_motion(root: Path, name: str, frames: int = 3) -> None:
     destination.parent.mkdir(parents=True)
     np.savez(
         destination,
+        schema=np.asarray(bonesseed_smpl.SMPL_MOTION_SCHEMA),
         root_p=np.zeros((frames, 3), dtype=np.float32),
         root_quat_wxyz=np.tile(
             np.asarray((1, 0, 0, 0), dtype=np.float32), (frames, 1)
         ),
         joints=np.zeros((frames, 69), dtype=np.float32),
+        joint_vel=np.zeros((frames, 69), dtype=np.float32),
         fps=np.asarray(50, dtype=np.float32),
     )
 
@@ -90,32 +92,19 @@ def test_invalid_shard_is_rejected(tmp_path, shard):
         bonesseed_smpl.load_dir(tmp_path, shard=shard)
 
 
-def test_obsolete_euler_schema_is_rejected(tmp_path):
+@pytest.mark.parametrize("version", [1, 2, 3])
+def test_obsolete_schema_is_rejected(tmp_path, version):
     _write_motion(tmp_path, "old")
     path = tmp_path / "old" / "motion.npz"
     with np.load(path) as data:
         arrays = {name: data[name] for name in data.files}
-    np.savez(path, schema=np.asarray("bonesseed-smpl-character-v1"), **arrays)
-    with pytest.raises(ValueError, match="obsolete v1 XYZ-Euler motion"):
+    arrays["schema"] = np.asarray(f"bonesseed-smpl-character-v{version}")
+    np.savez(path, **arrays)
+    with pytest.raises(ValueError, match="expected bonesseed-smpl-character-v4"):
         bonesseed_smpl.load_dir(tmp_path)
 
 
-def test_obsolete_v2_coordinate_schema_is_rejected(tmp_path):
-    _write_motion(tmp_path, "old_coordinates")
-    path = tmp_path / "old_coordinates" / "motion.npz"
-    with np.load(path) as data:
-        arrays = {name: data[name] for name in data.files}
-    np.savez(
-        path,
-        schema=np.asarray("bonesseed-smpl-character-v2"),
-        joint_vel=np.zeros((3, 69), dtype=np.float32),
-        **arrays,
-    )
-    with pytest.raises(ValueError, match="obsolete v2 motion"):
-        bonesseed_smpl.load_dir(tmp_path)
-
-
-def test_v3_loads_source_authoritative_joint_velocity(tmp_path):
+def test_v4_loads_source_authoritative_joint_velocity(tmp_path):
     from ndm_gym.motion.library import MotionLib
 
     destination = tmp_path / "new" / "motion.npz"
@@ -123,7 +112,7 @@ def test_v3_loads_source_authoritative_joint_velocity(tmp_path):
     velocity = np.arange(4 * 69, dtype=np.float32).reshape(4, 69) / 100
     np.savez(
         destination,
-        schema=np.asarray("bonesseed-smpl-character-v3"),
+        schema=np.asarray(bonesseed_smpl.SMPL_MOTION_SCHEMA),
         root_p=np.zeros((4, 3), dtype=np.float32),
         root_quat_wxyz=np.tile(
             np.asarray((1, 0, 0, 0), dtype=np.float32), (4, 1)
