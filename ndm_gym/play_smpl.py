@@ -17,7 +17,7 @@ def parse_args():
     parser.add_argument("--smpl_mjcf", default=None, help="default: checkpoint training asset")
     parser.add_argument("--smpl_usd", default=None, help="default: checkpoint training asset")
     parser.add_argument("--start_motion", type=int, default=0)
-    parser.add_argument("--wm_rollout_steps", type=int, default=100)
+    parser.add_argument("--wm_rollout_steps", type=int, default=1000)
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--fps", type=float, default=50.0)
@@ -28,6 +28,8 @@ def parse_args():
         parser.error("--max_clips must be non-negative")
     if args.start_motion < 0:
         parser.error("--start_motion must be non-negative")
+    if args.wm_rollout_steps < 1:
+        parser.error("--wm_rollout_steps must be positive")
     return args
 
 

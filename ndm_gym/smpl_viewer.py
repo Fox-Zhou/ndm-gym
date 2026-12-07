@@ -53,7 +53,7 @@ class SMPLSuperMimicRuntime:
     use the same deployed policy and reference frame sequence.
     """
 
-    def __init__(self, env, kin, motion, mdp, checkpoint: dict, wm_rollout_steps: int = 100):
+    def __init__(self, env, kin, motion, mdp, checkpoint: dict, wm_rollout_steps: int = 1000):
         from .core import nets
 
         if checkpoint.get("format") != "ndm-gym-supermimic-smpl-v1":
@@ -143,6 +143,13 @@ class SMPLSuperMimicRuntime:
         self.wm_previous_action = self.env.a_prev.clone()
         self.wm_history = None
         self.wm_step_count = 0
+
+    def set_wm_rollout_steps(self, steps: int) -> int:
+        value = max(1, int(steps))
+        self.wm_rollout_steps = value
+        if self.wm_state is not None and self.wm_step_count >= self.wm_rollout_steps:
+            self._reset_world_model_from_real()
+        return value
 
     @torch.no_grad()
     def step(self) -> StepStats:
@@ -391,6 +398,7 @@ class SMPLSuperMimicViser:
         self.lock = threading.RLock()
         self.pending_reset: tuple[int, int] | None = None
         self.pending_steps = 0
+        self.pending_wm_rollout_steps: int | None = None
         self._setup_gui(float(fps), autoplay=autoplay)
         self._setup_camera()
 
@@ -407,6 +415,13 @@ class SMPLSuperMimicViser:
                 max=100,
                 step=1,
                 initial_value=max(1, min(100, int(round(fps)))),
+            )
+            self.wm_rollout_number = self.server.gui.add_number(
+                "WM reset steps",
+                min=1,
+                max=100000,
+                step=1,
+                initial_value=self.runtime.wm_rollout_steps,
             )
         with self.server.gui.add_folder("Motion"):
             self.motion_number = self.server.gui.add_number(
@@ -441,6 +456,14 @@ class SMPLSuperMimicViser:
         def _(_) -> None:
             with self.lock:
                 self.pending_reset = (self.runtime.clip_index, 0)
+
+        @self.wm_rollout_number.on_update
+        def _(event) -> None:
+            if event.client_id is None:
+                return
+            steps = max(1, int(round(float(self.wm_rollout_number.value))))
+            with self.lock:
+                self.pending_wm_rollout_steps = steps
 
         @self.motion_number.on_update
         def _(event) -> None:
@@ -513,7 +536,8 @@ class SMPLSuperMimicViser:
             f"Checkpoint **{runtime.checkpoint_iteration:,}**  \n"
             f"Reward `{stats.reward:.5f}` · tracking `{stats.tracking_score:.4f}`  \n"
             f"MPJPE `{stats.mpjpe:.4f} m` · "
-            f"terminated `{'yes' if stats.terminated else 'no'}`"
+            f"terminated `{'yes' if stats.terminated else 'no'}`  \n"
+            f"WM rollout `{runtime.wm_step_count} / {runtime.wm_rollout_steps}` steps"
         )
 
     def render(self, *, update_text: bool = True) -> None:
@@ -531,12 +555,21 @@ class SMPLSuperMimicViser:
         with self.lock:
             reset = self.pending_reset
             self.pending_reset = None
+            wm_rollout_steps = self.pending_wm_rollout_steps
+            self.pending_wm_rollout_steps = None
             single_step = self.pending_steps > 0
             if single_step:
                 self.pending_steps -= 1
+        wm_updated = False
+        if wm_rollout_steps is not None:
+            applied = self.runtime.set_wm_rollout_steps(wm_rollout_steps)
+            self.wm_rollout_number.value = applied
+            wm_updated = True
         if reset is not None:
             self.runtime.reset(*reset)
             self.motion_number.value = self.runtime.clip_index
+            self.render()
+        elif wm_updated:
             self.render()
         return single_step, reset is not None
 
