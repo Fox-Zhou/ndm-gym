@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 from typing import Protocol
 
 import torch
@@ -42,6 +43,12 @@ class ArticulationRewardCfg:
     w_action_rate: float = -0.1
     w_joint_limit: float = -2.0
     soft_limit_factor: float = 0.9
+    # Serial XYZ ball-joint hinges spanning >= 2*pi (e.g. [-pi, pi] or [-4pi, 4pi])
+    # represent periodic Euler coordinate charts rather than mechanical stops.
+    ignore_periodic_joint_limits: bool = True
+    # Mask action_rate penalty on reference frames with single-frame |dq| jumps
+    # caused by Euler chart branch switches.
+    chart_jump_threshold_rad: float = 1.5
     term_height: float = 0.25
     term_tilt: float = 0.8
     # A Newton/MuJoCo-Warp divergence can remain finite for one step.  These
@@ -102,6 +109,11 @@ class ArticulationTrackingMDP:
         mid, half = (kin.q_lo + kin.q_hi) / 2, (kin.q_hi - kin.q_lo) / 2
         self.soft_lo = mid - half * self.cfg.soft_limit_factor
         self.soft_hi = mid + half * self.cfg.soft_limit_factor
+        if self.cfg.ignore_periodic_joint_limits:
+            periodic = (kin.q_hi - kin.q_lo) >= (2.0 * math.pi - 1.0e-3)
+            self.limit_penalty_mask = (~periodic).to(default_q.dtype)
+        else:
+            self.limit_penalty_mask = torch.ones_like(default_q)
 
     def clamp_action(self, action: torch.Tensor) -> torch.Tensor:
         """Clamp a joint target to the simulator's authoritative limits.
@@ -182,8 +194,15 @@ class ArticulationTrackingMDP:
             + 0.5 * torch.exp(-e_ro / c.root_ori_std**2)
         )
         action_rate = ((action - previous_action) ** 2).sum(-1)
+        if c.chart_jump_threshold_rad > 0.0 and hasattr(ref, "joint_step_max"):
+            chart_jump = ref.joint_step_max[frames] > c.chart_jump_threshold_rad
+            action_rate = torch.where(
+                chart_jump, torch.zeros_like(action_rate), action_rate
+            )
+        limit_mask = self.limit_penalty_mask.to(q)
         joint_limit = (
-            torch.relu(q - self.soft_hi) + torch.relu(self.soft_lo - q)
+            (torch.relu(q - self.soft_hi) + torch.relu(self.soft_lo - q))
+            * limit_mask
         ).sum(-1)
         reward = (
             tracking

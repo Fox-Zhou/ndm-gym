@@ -137,6 +137,13 @@ class MotionLib:
         cat = lambda xs: torch.cat(xs).to(device)  # noqa: E731
         self.root_p, self.root_R, self.root_v, self.root_w = cat(root_p), cat(root_R), cat(root_v), cat(root_w)
         self.q, self.qd = cat(jq), cat(jqd)
+        step_max = []
+        for j in jq:
+            m = torch.zeros(j.shape[0], dtype=j.dtype)
+            if j.shape[0] > 1:
+                m[1:] = (j[1:] - j[:-1]).abs().max(dim=-1).values
+            step_max.append(m)
+        self.joint_step_max = cat(step_max)
         self.goal_frame_dim = 15 + 2 * self.q.shape[-1]
         self.body_p = self.body_R = self.body_v = self.body_w = None
         if cache_body_state:

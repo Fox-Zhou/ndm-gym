@@ -377,7 +377,9 @@ class SMPLTrackingSim:
         self.robot.set_joint_position_target_index(target=q_sim, env_ids=env_ids)
         self.f[env_ids] = frames
         self.ep_step[env_ids] = 0
-        self.a_prev[env_ids] = 0.0
+        # Align previous action with the reset joint setpoint (not 0) to prevent
+        # bogus step-0 action_rate spikes on large or 2pi-lifted Euler angles.
+        self.a_prev[env_ids] = q
         self.start_bin[env_ids] = bins
         self.ep_disc_ret[env_ids] = 0.0
         self.ep_ret[env_ids] = 0.0
