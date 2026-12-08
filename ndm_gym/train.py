@@ -870,6 +870,8 @@ def main():
                                 "normalized_context",
                             )
                         )
+                    if "critic" in ck:
+                        small_keys.append("critic")
                     small = {key: ck[key] for key in small_keys}
                     path = os.path.join(args.log_dir, f"ckpt_{it + 1:06d}.pt")
                     torch.save(small, path + ".tmp")

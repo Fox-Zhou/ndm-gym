@@ -277,7 +277,14 @@ class ArticulationTrackingMDP:
             | ~self.healthy_state(state)
         )
 
-    def critic_features(self, state, frames, normalized_context):
+    def critic_features(
+        self,
+        state,
+        frames,
+        normalized_context,
+        *,
+        detach_reference: bool = False,
+    ):
         """SuperMimic critic features with dimensions derived from the spec."""
 
         ref = self.reference
@@ -287,6 +294,8 @@ class ArticulationTrackingMDP:
         body_position = self.kin.forward(*state)[0]
         rbp = ref.ref_body_positions(frames, (rp, rR, rv, rw, rq, rqd))
         del rv, rw, rqd
+        if detach_reference:
+            rp, rR, rq, rbp = rp.detach(), rR.detach(), rq.detach(), rbp.detach()
         delta_rotation = yaw_mat(rotation @ rR.transpose(-1, -2))
         anchor = torch.cat((p[..., :2], rp[..., 2:3]), -1)
         reference_body = anchor.unsqueeze(-2) + (
