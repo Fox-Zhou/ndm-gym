@@ -50,6 +50,7 @@ class DynamicSuperMimicRollout(nn.Module):
         reference_residual: bool = False,
         critic: nn.Module | None = None,
         detach_critic_reference: bool = True,
+        reset_previous_action_from_q: bool = False,
     ):
         super().__init__()
         if goal_frames < 1:
@@ -61,6 +62,7 @@ class DynamicSuperMimicRollout(nn.Module):
         self.mdp = mdp
         self.goal_frames = goal_frames
         self.reference_residual = bool(reference_residual)
+        self.reset_previous_action_from_q = bool(reset_previous_action_from_q)
 
     def _setpoint(
         self,
@@ -98,7 +100,9 @@ class DynamicSuperMimicRollout(nn.Module):
         if clamp is not None:
             q = clamp(q)
         reset_state = (p, r, v, w, q, qd)
-        reset_action_prev = torch.zeros_like(q)
+        reset_action_prev = (
+            q.clone() if self.reset_previous_action_from_q else torch.zeros_like(q)
+        )
         reset_obs = self.mdp.observation(reset_state, reset_action_prev, curr_frames)
         reset_hist = reset_obs.unsqueeze(1).expand(-1, history_len, -1).clone()
         return reset_state, reset_action_prev, reset_hist

@@ -175,3 +175,27 @@ def test_stop_grad_value_bootstrap_flows_through_sH_not_gH():
     # With detach_critic_reference=True, frame 7 MUST receive strictly ZERO gradient!
     assert ref.q.grad[0, 7].abs().sum().item() == 0.0
     assert ref.p.grad[0, 7].abs().sum().item() == 0.0
+
+
+def test_train_default_ckpt_every_is_10000():
+    import argparse
+    from ndm_gym.train import add_train_args
+
+    parser = argparse.ArgumentParser()
+    add_train_args(parser)
+    args = parser.parse_args(["--algo", "supermimic"])
+    assert args.ckpt_every == 10000
+
+
+def test_reset_previous_action_from_q_aligns_a_prev_to_clamped_q():
+    spec, kin, ref, mdp, policy, wm, _critic, K, hist = _make_setup(T=10, B=1)
+    runner_v21 = DynamicSuperMimicRollout(
+        policy,
+        wm,
+        mdp,
+        goal_frames=K,
+        reference_residual=True,
+        reset_previous_action_from_q=True,
+    )
+    s0, a_prev, _h0 = runner_v21._reset_to_frames(torch.tensor([3]), hist)
+    assert torch.allclose(a_prev, s0[4])

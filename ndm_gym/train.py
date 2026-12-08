@@ -117,7 +117,7 @@ def add_train_args(parser: argparse.ArgumentParser):
     parser.add_argument("--lr_decay_iters", type=int, default=250_000)
     parser.add_argument("--lr_decay_hours", type=float, default=None,
                         help="decay the learning rate over this much training wall-clock time instead of --lr_decay_iters")  # fmt: skip
-    parser.add_argument("--ckpt_every", type=int, default=2000)
+    parser.add_argument("--ckpt_every", type=int, default=10000)
     parser.add_argument("--max_hours", type=float, default=None, help="stop with a checkpoint after this much training wall-clock time")
     parser.add_argument("--ckpt_hours", type=float, nargs="+", default=[],
                         help="also checkpoint when the training wall-clock time first reaches each of these hours")  # fmt: skip
@@ -558,7 +558,7 @@ def main():
     pi_lr = PolicyLR(args)  # --pi_lr_mult
     start_it, wall_offset, sim_steps = 0, 0.0, 0
     if args.resume:
-        ck = torch.load(args.resume, map_location=dev)
+        ck = torch.load(args.resume, map_location=dev, weights_only=False)
         assert ck["args"]["algo"] == args.algo, (ck["args"]["algo"], args.algo)
         if args.character == "smpl" and ck["args"].get("smpl_motion_schema") != args.smpl_motion_schema:
             raise ValueError("SMPL checkpoint uses a different reference motion schema")
