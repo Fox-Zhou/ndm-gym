@@ -51,10 +51,13 @@ class DynamicSuperMimicRollout(nn.Module):
         critic: nn.Module | None = None,
         detach_critic_reference: bool = True,
         reset_previous_action_from_q: bool = False,
+        tbptt_steps: int = 0,
     ):
         super().__init__()
         if goal_frames < 1:
             raise ValueError("goal_frames must be positive")
+        if int(tbptt_steps) < 0:
+            raise ValueError("tbptt_steps must be non-negative")
         self.policy = freeze_module(policy)
         self.world_model = freeze_module(world_model)
         self.critic = freeze_module(critic) if critic is not None else None
@@ -63,6 +66,7 @@ class DynamicSuperMimicRollout(nn.Module):
         self.goal_frames = goal_frames
         self.reference_residual = bool(reference_residual)
         self.reset_previous_action_from_q = bool(reset_previous_action_from_q)
+        self.tbptt_steps = int(tbptt_steps)
 
     def _setpoint(
         self,
@@ -173,6 +177,16 @@ class DynamicSuperMimicRollout(nn.Module):
             else:
                 curr_f = frames
                 next_f = frames + 1
+
+            if (
+                self.tbptt_steps > 0
+                and step > 0
+                and (step % self.tbptt_steps == 0)
+            ):
+                state = tuple(val.detach() for val in state)
+                observation_history = observation_history.detach()
+                action_prev = action_prev.detach()
+                alive = alive.detach()
 
             goal = self.mdp.reference.goal(curr_f, self.goal_frames)
             action = self._setpoint(
