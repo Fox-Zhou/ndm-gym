@@ -52,6 +52,7 @@ class DynamicSuperMimicRollout(nn.Module):
         detach_critic_reference: bool = True,
         reset_previous_action_from_q: bool = False,
         tbptt_steps: int = 0,
+        detach_rollout: bool = False,
     ):
         super().__init__()
         if goal_frames < 1:
@@ -67,6 +68,7 @@ class DynamicSuperMimicRollout(nn.Module):
         self.reference_residual = bool(reference_residual)
         self.reset_previous_action_from_q = bool(reset_previous_action_from_q)
         self.tbptt_steps = int(tbptt_steps)
+        self.detach_rollout = bool(detach_rollout)
 
     def _setpoint(
         self,
@@ -188,41 +190,71 @@ class DynamicSuperMimicRollout(nn.Module):
                 action_prev = action_prev.detach()
                 alive = alive.detach()
 
-            goal = self.mdp.reference.goal(curr_f, self.goal_frames)
-            action = self._setpoint(
-                self.policy(observation_history, goal), next_f
-            )
-            state = self.world_model.step(state, action, context)
-            frames = next_f
-            reward, terms = self.mdp.reward(
-                state, frames, action, action_prev, terms=True
-            )
-            survivals.append(alive)
-            rewards.append(reward)
-            for name, value in terms.items():
-                term_values.setdefault(name, []).append(value)
-            done = self.mdp.soft_termination(state, frames)
-            alive = alive * (1.0 - done)
-            observation = self.mdp.observation(state, action, frames)
-            observation_history = torch.cat(
-                (observation_history[:, 1:], observation.unsqueeze(1)), dim=1
-            )
-            action_prev = action
+            if self.detach_rollout:
+                with torch.no_grad():
+                    goal = self.mdp.reference.goal(curr_f, self.goal_frames)
+                    action = self._setpoint(
+                        self.policy(observation_history, goal), next_f
+                    )
+                    state = self.world_model.step(state, action, context)
+                frames = next_f
+                # Zero-BPTT: simulated state/action are detached constants, so
+                # per-frame tracking error backpropagates ONLY to frame ``frames``
+                # of ``self.mdp.reference``.
+                reward, terms = self.mdp.reward(
+                    state, frames, action, action_prev, terms=True
+                )
+                survivals.append(alive)
+                rewards.append(reward)
+                for name, value in terms.items():
+                    term_values.setdefault(name, []).append(value)
+                with torch.no_grad():
+                    done = self.mdp.soft_termination(state, frames)
+                    alive = alive * (1.0 - done)
+                    observation = self.mdp.observation(state, action, frames)
+                    observation_history = torch.cat(
+                        (observation_history[:, 1:], observation.unsqueeze(1)), dim=1
+                    )
+                    action_prev = action
+            else:
+                goal = self.mdp.reference.goal(curr_f, self.goal_frames)
+                action = self._setpoint(
+                    self.policy(observation_history, goal), next_f
+                )
+                state = self.world_model.step(state, action, context)
+                frames = next_f
+                reward, terms = self.mdp.reward(
+                    state, frames, action, action_prev, terms=True
+                )
+                survivals.append(alive)
+                rewards.append(reward)
+                for name, value in terms.items():
+                    term_values.setdefault(name, []).append(value)
+                done = self.mdp.soft_termination(state, frames)
+                alive = alive * (1.0 - done)
+                observation = self.mdp.observation(state, action, frames)
+                observation_history = torch.cat(
+                    (observation_history[:, 1:], observation.unsqueeze(1)), dim=1
+                )
+                action_prev = action
 
         bootstrap_value = None
         if self.critic is not None:
-            final_goal = self.mdp.reference.goal(frames, self.goal_frames)
-            if self.detach_critic_reference:
-                final_goal = final_goal.detach()
-            critic_feat = self.mdp.critic_features(
-                state,
-                frames,
-                context,
-                detach_reference=self.detach_critic_reference,
-            )
-            bootstrap_value = self.critic(
-                torch.cat((critic_feat, final_goal), dim=-1)
-            )
+            import contextlib
+            critic_ctx = torch.no_grad() if self.detach_rollout else contextlib.nullcontext()
+            with critic_ctx:
+                final_goal = self.mdp.reference.goal(frames, self.goal_frames)
+                if self.detach_critic_reference:
+                    final_goal = final_goal.detach()
+                critic_feat = self.mdp.critic_features(
+                    state,
+                    frames,
+                    context,
+                    detach_reference=self.detach_critic_reference,
+                )
+                bootstrap_value = self.critic(
+                    torch.cat((critic_feat, final_goal), dim=-1)
+                )
 
         return DynamicRolloutResult(
             reward=torch.stack(rewards, dim=1),
