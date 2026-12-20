@@ -254,6 +254,12 @@ class SMPLTrackingSim:
         if self.fail_reset > 0:
             self.bin_fail = torch.zeros(motion.num_bins, device=self.device)
             self.bin_prev = previous_bins(motion)
+        self.done_eval = torch.zeros(
+            self.num_envs, dtype=torch.bool, device=self.device
+        )
+        self.failed_eval = torch.zeros(
+            self.num_envs, dtype=torch.bool, device=self.device
+        )
         self.reset(torch.arange(self.num_envs, device=self.device))
         self.refresh()
 
@@ -383,6 +389,8 @@ class SMPLTrackingSim:
         self.start_bin[env_ids] = bins
         self.ep_disc_ret[env_ids] = 0.0
         self.ep_ret[env_ids] = 0.0
+        self.done_eval[env_ids] = False
+        self.failed_eval[env_ids] = False
         self.scene.reset(env_ids)
 
     def refresh(self):
@@ -452,6 +460,10 @@ class SMPLTrackingSim:
         self.f.copy_(next_frames)
         self.ep_step.copy_(episode_step + 1)
         self.a_prev.copy_(action)
+        if self.eval_mode:
+            self.failed_eval |= terminated & ~self.done_eval
+            self.done_eval |= done
+            return transition
         ids = done.nonzero(as_tuple=False).squeeze(-1)
         if len(ids):
             length = self.ep_step[ids].float()
